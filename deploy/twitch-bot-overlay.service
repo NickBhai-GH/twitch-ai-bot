@@ -1,0 +1,16 @@
+[Unit]
+Description=Twitch AI Mod Bot — overlay / jukebox server (browser source on :4747)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# EDIT these two for your machine:
+User=YOUR_LOGIN
+WorkingDirectory=/home/YOUR_LOGIN/twitch-ai-bot
+ExecStart=/usr/bin/node overlay-server.js
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,16 @@
+{
+  "aiModeration": {
+    "enabled": true,
+    "minLength": 12,
+    "action": "delete",
+    "duration": 600
+  },
+  "emotes": {
+    "enabled": true,
+    "max": 30,
+    "action": "delete"
+  },
+  "repetition": {
+    "enabled": false
+  }
+}

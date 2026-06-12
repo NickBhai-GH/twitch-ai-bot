@@ -1,0 +1,24 @@
+{
+  "owner": "your_twitch_login",
+  "channel": "One paragraph describing your channel for the AI: where you stream from, the language/vibe of chat, who you are, and any standing facts the bot should know. This is injected into the AI's context so it answers in-character for YOUR community. Keep it factual and short.",
+  "streamer": {
+    "name": "YourName",
+    "note": "A sentence or two the bot uses when talking ABOUT you (the broadcaster) — your handle, what you do, your stream's theme.",
+    "glaze": [
+      "a short hype line the bot can use to big you up",
+      "another positive one-liner about you / your stream",
+      "add as many as you like — the bot picks one when glazing the owner"
+    ]
+  },
+  "vibe": "One line describing the overall tone of your chat (e.g. 'chill, friendly, lots of in-jokes, PG-13').",
+  "regulars": [
+    {
+      "name": "example_regular_login",
+      "note": "A note about a known regular so the bot recognises them — their pronouns, running gags, anything it should remember. Delete these examples and add your own (the bot also learns regulars automatically over time)."
+    }
+  ],
+  "injokes": [
+    "an in-joke or recurring bit the bot should understand and play along with",
+    "another running gag from your community"
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "discord": {
+    "name": "discord",
+    "response": "Come hang out in the Discord 👉 https://discord.gg/YOUR_INVITE",
+    "level": "everyone",
+    "cooldown": 15,
+    "aliases": ["dc"]
+  },
+  "socials": {
+    "name": "socials",
+    "response": "Follow me everywhere 👉 https://YOUR_LINK_HERE",
+    "level": "everyone",
+    "cooldown": 15,
+    "aliases": ["social"]
+  }
+}

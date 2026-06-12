@@ -1,0 +1,30 @@
+{
+  "_comment": "Internet/Twitch slang the bot should UNDERSTAND. Hand-edit freely — picked up live (no restart). Add the next dumb meme as one line. Keep it tasteful. Add your own community's in-words and any non-English slang your chat uses.",
+  "terms": {
+    "6 7 / six seven": "a viral brainrot catchphrase, usually shouted at random as a non-sequitur joke. It basically means nothing — just play along, don't take it literally or over-explain it.",
+    "rizz": "charisma / flirting skill ('he's got rizz'); 'rizz up' = to charm someone",
+    "gyatt": "an exclamation of surprise/hype; used as general excitement",
+    "skibidi": "nonsense brainrot word; can mean good, bad, or nothing depending on context — usually just silly",
+    "fanum tax": "jokingly stealing a bite of someone's food",
+    "mewing": "a jawline meme; finger to lips = 'I'm mewing, can't talk'",
+    "delulu": "delusional, usually playful (about a crush, hopes, copium)",
+    "sigma": "lone-wolf 'cool/grindset' guy, often used ironically",
+    "NPC": "someone acting robotic, basic, or unoriginal",
+    "aura / aura points": "coolness as a score; '+1000 aura' = did something cool, 'lost aura' = did something embarrassing",
+    "Ohio": "ironic shorthand for weird/cursed ('only in Ohio')",
+    "cooked": "done for / in big trouble ('he's cooked'); but 'let him cook' = let them do their thing",
+    "glaze / glazing": "excessively praising or simping for someone/something",
+    "mid": "mediocre, overrated",
+    "W / L": "a win / a loss ('W take', 'took an L', 'ratio + L')",
+    "opp": "opponent / enemy",
+    "gng": "'gang' — a friendly term for bro/friend",
+    "tuff": "cool / awesome (playful spelling of tough)",
+    "pmo": "'piss me off' ('it's pmo', 'pmo icl' = it's pissing me off, I can't lie)",
+    "twin": "calling someone bro/buddy ('twinning')",
+    "chat is this real": "meme phrase asking if something is actually happening / legit",
+    "yap / yapping": "talking too much; 'yap session' = long ramble",
+    "it's giving": "it resembles / has the vibe of ('it's giving lazy')",
+    "o7": "a salute emoticon (the 7 is an arm saluting) — means respect / 'I salute you' / a fond goodbye",
+    "Sadge": "a sad Pepe emote/feeling — mild disappointment, usually played for laughs"
+  }
+}

@@ -1,0 +1,17 @@
+[Unit]
+Description=Twitch AI Mod Bot (chat, AI, moderation)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# EDIT these two for your machine:
+User=YOUR_LOGIN
+WorkingDirectory=/home/YOUR_LOGIN/twitch-ai-bot
+ExecStart=/usr/bin/node bot.js
+Restart=on-failure
+RestartSec=5
+# loads .env via dotenv inside the app; nothing secret lives in this unit
+
+[Install]
+WantedBy=default.target

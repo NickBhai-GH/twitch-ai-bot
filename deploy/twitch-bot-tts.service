@@ -1,0 +1,17 @@
+[Unit]
+Description=Twitch AI Mod Bot — Kokoro TTS voice server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# EDIT these for your machine. Requires the Python venv built per README
+# (tts-venv with Kokoro installed).
+User=YOUR_LOGIN
+WorkingDirectory=/home/YOUR_LOGIN/twitch-ai-bot
+ExecStart=/home/YOUR_LOGIN/twitch-ai-bot/tts-venv/bin/python tts_server.py
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

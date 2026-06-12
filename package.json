@@ -1,0 +1,20 @@
+{
+  "name": "twitch-ai-bot",
+  "version": "1.0.0",
+  "private": true,
+  "type": "commonjs",
+  "description": "Twitch chat bot that answers @mentions using a local Ollama model",
+  "scripts": {
+    "setup": "bash scripts/setup.sh",
+    "start": "node bot.js",
+    "selftest": "node selftest.js",
+    "test-brain": "node test-brain.js"
+  },
+  "dependencies": {
+    "better-sqlite3": "^12.10.0",
+    "dotenv": "^16.4.5",
+    "obs-websocket-js": "^5.0.8",
+    "tmi.js": "^1.8.5",
+    "ws": "^8.21.0"
+  }
+}

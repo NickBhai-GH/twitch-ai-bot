@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Song Queue — Control</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;800&display=swap');
+  :root { --mint:#5eead4; --blue:#60a5fa; --purple:#a78bfa; --amber:#fbbf24; --ink:#e6f1ff; }
+  * { margin:0; box-sizing:border-box; }
+  body { background:#0b0f12; color:var(--ink); font-family:'JetBrains Mono', ui-monospace, monospace; padding:18px; }
+  header { display:flex; align-items:center; justify-content:space-between; margin-bottom:14px; }
+  h1 { font-size:16px; letter-spacing:.1em; color:var(--mint); }
+  .count { color:#7c8ba0; font-size:13px; }
+  .clear { background:transparent; border:1px solid rgba(167,139,250,.5); color:var(--purple); border-radius:8px; padding:6px 12px; font:inherit; cursor:pointer; }
+  .clear:hover { background:rgba(167,139,250,.12); }
+  .row { display:flex; align-items:center; gap:12px; padding:11px 13px; border:1px solid rgba(94,234,212,.18); border-radius:11px; margin-bottom:9px; background:rgba(255,255,255,.02); }
+  .row.first { border-color:rgba(94,234,212,.55); box-shadow:0 0 22px rgba(94,234,212,.12); }
+  .num { color:var(--mint); font-weight:800; width:22px; text-align:center; }
+  .meta { flex:1 1 auto; min-width:0; }
+  .title { font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .sub { color:#7c8ba0; font-size:12px; }
+  .dur { color:#9fb3c8; font-size:12px; }
+  button.act { font:inherit; border-radius:8px; padding:7px 12px; cursor:pointer; border:1px solid transparent; }
+  .play { background:linear-gradient(135deg,var(--mint),var(--blue)); color:#04221d; font-weight:800; }
+  .play:hover { filter:brightness(1.1); }
+  .rm { background:transparent; border:1px solid rgba(255,255,255,.18); color:#9fb3c8; }
+  .rm:hover { border-color:#ef5350; color:#ef5350; }
+  .empty { color:#7c8ba0; text-align:center; padding:40px 0; }
+  .hint { color:#566; font-size:11px; margin-top:14px; text-align:center; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>🎵 SONG QUEUE</h1>
+    <div><span class="count" id="count"></span> &nbsp;
+      <button class="clear" onclick="skipCurrent()">⏭ Skip current</button>
+      <button class="clear" onclick="clearAll()">Clear all</button></div>
+  </header>
+  <div id="list"></div>
+  <div class="hint">The jukebox (/player) auto-plays these in order. ⏭ skips the current song; ✕ removes an upcoming one.</div>
+
+<script>
+const listEl = document.getElementById('list');
+const countEl = document.getElementById('count');
+let items = [];
+
+function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function fmt(s){ s=Math.floor(s||0); return Math.floor(s/60)+':'+String(s%60).padStart(2,'0'); }
+
+function render(){
+  countEl.textContent = items.length ? items.length + ' queued' : '';
+  if(!items.length){ listEl.innerHTML = '<div class="empty">Queue is empty — viewers add songs with !sr</div>'; return; }
+  listEl.innerHTML = items.map((i,idx)=>`
+    <div class="row${idx===0?' first':''}">
+      <div class="num">${i.pos}</div>
+      <div class="meta"><div class="title">${esc(i.title)}</div><div class="sub">by ${esc(i.by)}</div></div>
+      <div class="dur">${fmt(i.duration)}</div>
+      <button class="act rm" onclick="remove(${i.pos})">✕</button>
+    </div>`).join('');
+}
+
+function skipCurrent(){ fetch('/queue/skip', {method:'POST'}); }
+function remove(pos){ fetch('/queue/remove?pos='+pos, {method:'POST'}); }
+function clearAll(){ if(confirm('Clear the whole queue?')) fetch('/queue/clear', {method:'POST'}); }
+
+async function load(){ try{ items = await (await fetch('/queue/list')).json(); render(); }catch{} }
+
+function connect(){
+  const ws = new WebSocket((location.protocol==='https:'?'wss://':'ws://') + location.host);
+  ws.onmessage = (e) => { let m; try{m=JSON.parse(e.data);}catch{return;} if(m.type==='queue'){ items=m.items||[]; render(); } };
+  ws.onclose = () => setTimeout(connect, 1500);
+}
+load(); connect();
+</script>
+</body>
+</html>

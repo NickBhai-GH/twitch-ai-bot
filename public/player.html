@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Jukebox</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;800&display=swap');
+  :root { --mint:#5eead4; --blue:#60a5fa; --ink:#e6f1ff; }
+  * { margin:0; box-sizing:border-box; }
+  html,body { height:100%; background:#080b0e; color:var(--ink); font-family:'JetBrains Mono',ui-monospace,monospace; overflow:hidden; }
+  #player { position:absolute; inset:0; width:100%; height:100%; }
+  #status { position:fixed; left:0; right:0; bottom:0; padding:8px 14px; font-size:13px; color:#9fb3c8;
+    background:linear-gradient(to top, rgba(0,0,0,.7), transparent); z-index:5; }
+  #status b { color:var(--mint); }
+  #gate { position:fixed; inset:0; z-index:10; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    background:#080b0e; gap:18px; text-align:center; padding:24px; }
+  #gate h1 { font-size:22px; color:var(--mint); letter-spacing:.06em; }
+  #gate p { color:#9fb3c8; max-width:460px; line-height:1.5; }
+  #start { font:inherit; font-size:18px; font-weight:800; padding:14px 30px; border:none; border-radius:12px; cursor:pointer;
+    background:linear-gradient(135deg,var(--mint),var(--blue)); color:#04221d; box-shadow:0 0 30px rgba(94,234,212,.4); }
+  #start:hover { filter:brightness(1.08); }
+</style>
+</head>
+<body>
+  <div id="player"></div>
+  <div id="status">Jukebox idle.</div>
+  <div id="gate">
+    <h1>🎵 JUKEBOX</h1>
+    <p>Click start to begin. This plays the viewer song queue (<code>!sr</code>) in order and auto-advances. Keep this tab open as your music source.</p>
+    <button id="start">▶ Start jukebox</button>
+  </div>
+
+<script>
+let queue = [];     // pending requests (front = next)
+let current = null; // item currently playing (already popped from the shared queue)
+let player = null, started = false;
+
+function status(t){ document.getElementById('status').innerHTML = t; }
+
+// Load the YouTube IFrame API
+const tag = document.createElement('script'); tag.src = 'https://www.youtube.com/iframe_api';
+document.head.appendChild(tag);
+window.onYouTubeIframeAPIReady = () => {
+  player = new YT.Player('player', {
+    height: '100%', width: '100%',
+    playerVars: { autoplay: 1, controls: 1, rel: 0, modestbranding: 1 },
+    events: { onStateChange: onState, onError: onError },
+  });
+};
+
+function onState(e){ if (e.data === YT.PlayerState.ENDED) { current = null; playNext(); } }
+function onError(e){ // 100/101/150 = removed or embedding disabled -> skip it
+  status('⚠ skipped an unplayable song'); current = null; setTimeout(playNext, 600);
+}
+
+function playNext(){
+  if (!started || current) return;
+  if (!queue.length) { status('Queue empty — viewers add songs with <b>!sr &lt;song&gt;</b>'); return; }
+  current = queue[0];
+  fetch('/queue/next', { method: 'POST' }); // pop it from the shared queue (it's now playing)
+  player.loadVideoById(current.id);
+  status('▶ Now playing: <b>' + esc(current.title) + '</b> &nbsp; (req by ' + esc(current.by) + ')');
+}
+
+function esc(s){ return String(s==null?'':s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
+
+async function refresh(){ try { queue = await (await fetch('/queue/list')).json(); if (!current) playNext(); } catch {} }
+
+function connect(){
+  const ws = new WebSocket((location.protocol==='https:'?'wss://':'ws://') + location.host);
+  ws.onmessage = (e) => {
+    let m; try { m = JSON.parse(e.data); } catch { return; }
+    if (m.type === 'queue') { queue = m.items || []; if (!current) playNext(); }
+    if (m.type === 'control' && m.action === 'skip') { current = null; if (player) player.stopVideo(); playNext(); }
+  };
+  ws.onclose = () => setTimeout(connect, 1500);
+}
+
+document.getElementById('start').onclick = () => {
+  started = true;
+  document.getElementById('gate').style.display = 'none';
+  refresh();
+};
+connect();
+</script>
+</body>
+</html>

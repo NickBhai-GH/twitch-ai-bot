@@ -1,0 +1,26 @@
+# secrets
+.env
+.env.local
+
+# dependencies / build
+node_modules/
+tts-venv/
+venv/
+__pycache__/
+
+# live config + state (seeded from data/*.example on setup — never commit real data)
+data/*
+!data/*.example
+!data/.gitkeep
+
+# runtime / generated
+*.db
+*.db-shm
+*.db-wal
+public/tts/
+public/avatar/
+data/chatlog/
+*.log
+
+# os
+.DS_Store

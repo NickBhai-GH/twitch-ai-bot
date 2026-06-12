@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>AI Overlay</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;800&display=swap');
+  :root { --mint:#5eead4; --blue:#60a5fa; --purple:#a78bfa; --amber:#fbbf24; --bg:rgba(10,14,18,.88); --ink:#e6f1ff; }
+  * { margin:0; box-sizing:border-box; }
+  html, body { background:transparent; overflow:hidden; font-family:'JetBrains Mono', ui-monospace, monospace; }
+
+  /* Virtual Nick: face anchored bottom-left (fixed), faded when idle, full while replying.
+     Speech bubbles appear to its right. Both fixed so the face never shifts position. */
+  #vn { position:fixed; inset:0; pointer-events:none; }
+  #bubbles { position:fixed; left:300px; bottom:54px; display:flex; flex-direction:column-reverse; gap:10px; }
+  #avatar { position:fixed; left:48px; bottom:36px; width:230px; transition:transform .3s ease; }
+  #avatar.replying { animation:bob .6s ease-in-out infinite; }
+  @keyframes bob { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-5px)} }
+  /* face images: translucent when idle, full while replying; mint rim-light for edge visibility */
+  #avatar img { width:100%; display:block; transition:opacity .16s ease, filter .4s ease;
+    filter:grayscale(.12) brightness(.95) drop-shadow(0 4px 16px rgba(0,0,0,.5)) drop-shadow(0 0 10px rgba(94,234,212,.5)); }
+  #avatar.replying img { filter:drop-shadow(0 6px 22px rgba(0,0,0,.55)) drop-shadow(0 0 16px rgba(94,234,212,.65)); }
+  #avatar .closed { position:relative; opacity:var(--idle-op,.62); }
+  #avatar .open { position:absolute; inset:0; opacity:0; }
+  #avatar.replying .closed { opacity:1; }
+  /* amplitude lip-sync: swap closed <-> open (never both) */
+  #avatar.mouth-open .closed { opacity:0; }
+  #avatar.mouth-open .open { opacity:1; }
+  /* CSS fallback flap (if Web Audio unavailable): inverse keyframes so they swap */
+  #avatar.flap .closed { animation:flapC .5s ease-in-out infinite; }
+  #avatar.flap .open { animation:flapO .5s ease-in-out infinite; }
+  @keyframes flapO { 0%,40%{opacity:0} 60%,90%{opacity:1} 100%{opacity:0} }
+  @keyframes flapC { 0%,40%{opacity:1} 60%,90%{opacity:0} 100%{opacity:1} }
+
+  /* ── Avatar look variants — set via ?look= (default silhouette). JS adds body.look-*.
+     photo = original faded photo; silhouette = solid shadow + mint rim; sketch = graphite portrait. ── */
+  body.look-silhouette { --idle-op:.85; }
+  body.look-sketch     { --idle-op:1; }
+  body.look-sketch #avatar { opacity:.5; }  /* see-through ghost sketch (idle + talking) */
+  /* SILHOUETTE: flatten the photo to a solid dark figure, lit only by the mint rim glow */
+  body.look-silhouette #avatar img {
+    filter: brightness(0) saturate(0)
+      drop-shadow(0 4px 16px rgba(0,0,0,.55))
+      drop-shadow(0 0 10px rgba(94,234,212,.8))
+      drop-shadow(0 0 24px rgba(94,234,212,.4)); }
+  body.look-silhouette #avatar.replying img {
+    filter: brightness(0) saturate(0)
+      drop-shadow(0 6px 22px rgba(0,0,0,.6))
+      drop-shadow(0 0 16px rgba(94,234,212,.95))
+      drop-shadow(0 0 34px rgba(94,234,212,.55)); }
+  /* SKETCH: graphite frames, no glow — just a faint shadow so it isn't floating */
+  body.look-sketch #avatar img {
+    filter: brightness(.98) contrast(1.04) drop-shadow(0 2px 7px rgba(0,0,0,.45)); }
+  body.look-sketch #avatar.replying img {
+    filter: brightness(1) contrast(1.06) drop-shadow(0 3px 10px rgba(0,0,0,.5)); }
+  body.look-sketch #avatar::before { display:none; }  /* kill the colored aura for the plain look */
+  /* NEW colored aura layer behind the face — always visible (adds color + makes the
+     translucent face pop against any background), brighter + pulsing while replying */
+  #avatar::before { content:''; position:absolute; left:50%; top:44%; width:158%; height:158%;
+    transform:translate(-50%,-50%); border-radius:50%; z-index:-1; opacity:.7;
+    background:radial-gradient(closest-side, rgba(167,139,250,.62), rgba(96,165,250,.36) 44%, rgba(94,234,212,.16) 64%, transparent 76%);
+    animation:aura 4.5s ease-in-out infinite; transition:opacity .5s ease; }
+  #avatar.replying::before { opacity:1; }
+  @keyframes aura { 0%,100%{transform:translate(-50%,-50%) scale(1)} 50%{transform:translate(-50%,-50%) scale(1.08)} }
+
+  /* speech bubble (appears per reply) */
+  .bubble {
+    max-width:760px; background:var(--bg); border:1px solid rgba(94,234,212,.5); border-radius:14px;
+    padding:16px 20px; color:var(--ink); position:relative; overflow:hidden; margin-bottom:14px;
+    box-shadow:0 0 0 1px rgba(96,165,250,.15), 0 18px 60px rgba(0,0,0,.55), 0 0 40px rgba(94,234,212,.12);
+    animation:bubbleIn .4s cubic-bezier(.2,.8,.2,1) both;
+  }
+  @keyframes bubbleIn { from{opacity:0; transform:translateY(20px) scale(.98)} to{opacity:1; transform:none} }
+  .bubble.out { animation:bubbleOut .4s ease forwards; }
+  @keyframes bubbleOut { to{opacity:0; transform:translateY(14px) scale(.98)} }
+  .bubble::after { content:''; position:absolute; inset:0; pointer-events:none; border-radius:14px;
+    background:repeating-linear-gradient(to bottom, rgba(255,255,255,.03) 0 1px, transparent 1px 3px); mix-blend-mode:overlay; }
+  .head { display:flex; align-items:center; gap:9px; font-size:14px; letter-spacing:.04em; margin-bottom:8px; }
+  .dot { width:9px; height:9px; border-radius:50%; background:var(--mint); box-shadow:0 0 12px var(--mint); animation:pulse 1.4s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.35} }
+  .who { color:var(--mint); font-weight:800; text-shadow:0 0 10px rgba(94,234,212,.45); }
+  .tag { color:var(--purple); }
+  .q { color:#9fb3c8; font-size:17px; margin-bottom:6px; }
+  .q b { color:var(--blue); font-weight:600; }
+  .a { color:var(--ink); font-size:22px; line-height:1.4; font-weight:600; }
+
+  /* ---- Spoken alert bubbles (follow / sub / cheer / raid) ---- */
+  .bubble.alert { --ac:var(--purple); border-color:rgba(167,139,250,.7);
+    box-shadow:0 0 0 1px rgba(167,139,250,.2), 0 18px 60px rgba(0,0,0,.55), 0 0 48px color-mix(in srgb, var(--ac) 40%, transparent); }
+  .bubble.alert.sub, .bubble.alert.resub, .bubble.alert.subgift, .bubble.alert.submystery { --ac:var(--mint); }
+  .bubble.alert.cheer { --ac:var(--amber); }
+  .bubble.alert.raid  { --ac:var(--blue); }
+  .bubble.alert .dot { background:var(--ac); box-shadow:0 0 12px var(--ac); }
+  .bubble.alert .who { color:var(--ac); text-shadow:0 0 12px color-mix(in srgb, var(--ac) 55%, transparent);
+    letter-spacing:.16em; font-size:13px; }
+  .bubble.alert .a { font-size:26px; }
+
+  /* ---- Now Playing (top-left) ---- */
+  #np { position:fixed; top:28px; left:28px; width:370px; background:var(--bg);
+    border:1px solid rgba(94,234,212,.5); border-radius:14px; padding:14px 16px; color:var(--ink);
+    display:flex; gap:14px; align-items:center; overflow:hidden;
+    box-shadow:0 0 0 1px rgba(96,165,250,.15), 0 14px 50px rgba(0,0,0,.5), 0 0 36px rgba(94,234,212,.12);
+    opacity:0; transform:translateX(-26px); transition:opacity .5s ease, transform .5s ease; }
+  #np.show { opacity:1; transform:none; }
+  #np::after { content:''; position:absolute; inset:0; pointer-events:none; border-radius:14px;
+    background:repeating-linear-gradient(to bottom, rgba(255,255,255,.03) 0 1px, transparent 1px 3px); mix-blend-mode:overlay; }
+  .vinyl { flex:0 0 66px; width:66px; height:66px; border-radius:50%; position:relative;
+    background:radial-gradient(circle at 50% 50%, #1b2530 0 17%, #0c1219 18% 21%, #1b2530 22% 39%, #0c1219 40% 43%, #1b2530 44% 100%);
+    box-shadow:0 0 0 2px rgba(94,234,212,.35), inset 0 0 9px rgba(0,0,0,.65); }
+  .vinyl::before { content:''; position:absolute; inset:41%; border-radius:50%; background:linear-gradient(135deg,var(--mint),var(--blue)); }
+  #np.playing .vinyl { animation:spin 3.2s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  .np-body { flex:1 1 auto; min-width:0; }
+  .np-label { display:flex; align-items:center; gap:8px; font-size:11px; letter-spacing:.14em; color:var(--mint); text-shadow:0 0 8px rgba(94,234,212,.4); margin-bottom:3px; }
+  .np-title { font-size:16px; font-weight:800; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .np-artist { font-size:13px; color:#9fb3c8; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .eq { display:inline-flex; gap:2px; align-items:flex-end; height:11px; }
+  .eq i { width:3px; background:var(--mint); border-radius:1px; height:35%; }
+  #np.playing .eq i { animation:eq .9s ease-in-out infinite; }
+  .eq i:nth-child(2){animation-delay:.15s} .eq i:nth-child(3){animation-delay:.3s} .eq i:nth-child(4){animation-delay:.45s}
+  @keyframes eq { 0%,100%{height:28%} 50%{height:100%} }
+  .np-bar { margin-top:9px; height:5px; background:rgba(255,255,255,.12); border-radius:3px; overflow:hidden; }
+  .np-fill { height:100%; width:0%; background:linear-gradient(90deg,var(--mint),var(--blue)); border-radius:3px; transition:width .5s linear; box-shadow:0 0 8px rgba(94,234,212,.5); }
+  .np-time { display:flex; justify-content:space-between; font-size:10px; color:#7c8ba0; margin-top:3px; }
+
+  /* ---- Song queue (right side) ---- */
+  #queue { position:fixed; left:28px; top:144px; width:370px; background:var(--bg);
+    border:1px solid rgba(96,165,250,.45); border-radius:14px; padding:12px 15px; color:var(--ink); overflow:hidden;
+    box-shadow:0 0 0 1px rgba(94,234,212,.12), 0 14px 50px rgba(0,0,0,.5), 0 0 30px rgba(96,165,250,.12);
+    opacity:0; transform:translateX(-26px); transition:opacity .5s ease, transform .5s ease; }
+  #queue.show { opacity:1; transform:none; }
+  #queue::after { content:''; position:absolute; inset:0; pointer-events:none; border-radius:14px;
+    background:repeating-linear-gradient(to bottom, rgba(255,255,255,.03) 0 1px, transparent 1px 3px); mix-blend-mode:overlay; }
+  .q-head { font-size:11px; letter-spacing:.14em; color:var(--blue); margin-bottom:9px; text-shadow:0 0 8px rgba(96,165,250,.4); }
+  .q-item { display:flex; gap:9px; align-items:baseline; padding:5px 0; border-bottom:1px solid rgba(255,255,255,.06); }
+  .q-item:last-child { border-bottom:none; }
+  .q-num { color:var(--mint); font-weight:800; font-size:13px; }
+  .q-t { flex:1 1 auto; min-width:0; font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .q-by { color:#7c8ba0; font-size:11px; }
+  .q-more { color:#7c8ba0; font-size:11px; margin-top:7px; }
+
+  #toasts { position:fixed; top:28px; right:28px; display:flex; flex-direction:column; gap:8px; align-items:flex-end; }
+  .toast { background:rgba(10,14,18,.9); border:1px solid rgba(167,139,250,.5); color:var(--ink);
+    border-radius:10px; padding:9px 14px; font-size:14px; box-shadow:0 8px 30px rgba(0,0,0,.5); animation:toastIn .3s ease both; }
+  @keyframes toastIn { from{opacity:0; transform:translateX(20px)} to{opacity:1; transform:none} }
+  .toast.out { animation:toastOut .3s ease forwards; }
+  @keyframes toastOut { to{opacity:0; transform:translateX(20px)} }
+  .toast .lbl { color:var(--amber); font-weight:800; }
+</style>
+</head>
+<body class="look-sketch">
+  <div id="np">
+    <div class="vinyl"></div>
+    <div class="np-body">
+      <div class="np-label">NOW PLAYING <span class="eq"><i></i><i></i><i></i><i></i></span></div>
+      <div class="np-title">—</div>
+      <div class="np-artist"></div>
+      <div class="np-bar"><div class="np-fill"></div></div>
+      <div class="np-time"><span class="np-cur">0:00</span><span class="np-dur">0:00</span></div>
+    </div>
+  </div>
+  <div id="toasts"></div>
+  <div id="queue"><div class="q-head">SONG QUEUE</div><div class="q-list"></div></div>
+  <div id="vn">
+    <div id="bubbles"></div>
+    <div id="avatar">
+      <img class="closed" src="/avatar/nick-closed-sketch.png" alt="">
+      <img class="open" src="/avatar/nick-open-sketch.png" alt="">
+    </div>
+  </div>
+
+<script>
+const avatar = document.getElementById('avatar');
+const bubbles = document.getElementById('bubbles');
+const toasts = document.getElementById('toasts');
+
+// Avatar look: ?look=sketch (default) | silhouette | photo
+(function(){
+  const valid = ['sketch','silhouette','photo'];
+  let look = (new URLSearchParams(location.search).get('look')||'').toLowerCase();
+  if(!valid.includes(look)) look = 'sketch';
+  document.body.className = document.body.className.replace(/\blook-\w+\b/g,'').trim();
+  document.body.classList.add('look-'+look);
+  const sketch = look==='sketch';
+  avatar.querySelector('.closed').src = sketch ? '/avatar/nick-closed-sketch.png' : '/avatar/nick-closed.png';
+  avatar.querySelector('.open').src   = sketch ? '/avatar/nick-open-sketch.png'   : '/avatar/nick-open.png';
+})();
+const queue = [];
+let busy = false;
+let audioCtx = null;
+
+// ---- Now Playing ----
+const np = document.getElementById('np');
+const npEl = { title:np.querySelector('.np-title'), artist:np.querySelector('.np-artist'),
+  fill:np.querySelector('.np-fill'), cur:np.querySelector('.np-cur'), dur:np.querySelector('.np-dur') };
+let npState = { length:0, position:0, at:0, playing:false };
+function fmtTime(s){ s=Math.max(0,Math.floor(s||0)); return Math.floor(s/60)+':'+String(s%60).padStart(2,'0'); }
+function handleNowPlaying(m){
+  if(m.status==='none' || !m.title){ np.classList.remove('show','playing'); return; }
+  np.classList.add('show');
+  np.classList.toggle('playing', m.status==='Playing');
+  npEl.title.textContent = m.title;
+  npEl.artist.textContent = [m.artist, m.album].filter(Boolean).join(' — ');
+  npEl.dur.textContent = fmtTime(m.length);
+  npState = { length:m.length||0, position:m.position||0, at:Date.now(), playing:m.status==='Playing' };
+  renderProgress();
+}
+function renderProgress(){
+  let pos = npState.position + (npState.playing ? (Date.now()-npState.at)/1000 : 0);
+  if(npState.length>0) pos = Math.min(pos, npState.length);
+  npEl.cur.textContent = fmtTime(pos);
+  npEl.fill.style.width = (npState.length>0 ? pos/npState.length*100 : 0) + '%';
+}
+setInterval(renderProgress, 500);
+
+// ---- Song queue (Up Next panel) ----
+const qEl = document.getElementById('queue');
+const qList = qEl.querySelector('.q-list');
+function handleQueue(items){
+  if(!items || !items.length){ qEl.classList.remove('show'); qList.innerHTML=''; return; }
+  qEl.classList.add('show');
+  qList.innerHTML = items.slice(0,3).map(i=>
+    `<div class="q-item"><span class="q-num">${i.pos}</span><span class="q-t">${esc(i.title)}<div class="q-by">${esc(i.by)}</div></span></div>`).join('')
+    + (items.length>3 ? `<div class="q-more">+${items.length-3} more…</div>` : '');
+}
+
+function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+function connect(){
+  const ws = new WebSocket('ws://' + location.host);
+  ws.onmessage = (e) => { let m; try{m=JSON.parse(e.data);}catch{return;} if(m.type==='nowplaying') return handleNowPlaying(m); if(m.type==='queue') return handleQueue(m.items); if(m.type==='toast') return showToast(m); queue.push(m); pump(); };
+  ws.onclose = () => setTimeout(connect, 1500);
+}
+
+function showToast(m){
+  const t = document.createElement('div'); t.className='toast';
+  t.innerHTML = `<span class="lbl">${esc(m.label||'MOD')}</span> ${esc(m.text||'')}`;
+  toasts.appendChild(t);
+  setTimeout(()=>{ t.classList.add('out'); setTimeout(()=>t.remove(),350); }, 5000);
+}
+
+// Drive mouth open/closed from the voice's loudness (proper lip-sync). rAF runs while
+// the source is in the active scene (it is, during a reply). Falls back to a CSS flap.
+function lipSync(audio){
+  try {
+    audioCtx = audioCtx || new (window.AudioContext||window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const src = audioCtx.createMediaElementSource(audio);
+    const an = audioCtx.createAnalyser(); an.fftSize = 256; an.smoothingTimeConstant = 0.85;
+    src.connect(an); an.connect(audioCtx.destination);
+    const data = new Uint8Array(an.fftSize);
+    let level = 0, open = false, lastChange = 0, lastEval = 0;
+    const tick = (t) => {
+      if (audio.paused || audio.ended) { avatar.classList.remove('mouth-open'); return; }
+      requestAnimationFrame(tick);
+      if (t - lastEval < 60) return;            // evaluate ~16x/s, not every frame
+      lastEval = t;
+      an.getByteTimeDomainData(data);
+      let sum=0; for(let i=0;i<data.length;i++){ const v=(data[i]-128)/128; sum+=v*v; }
+      level = level*0.7 + Math.sqrt(sum/data.length)*0.3;   // smooth (EMA)
+      // hysteresis + min hold so the mouth doesn't chatter
+      if (t - lastChange > 110) {
+        if (!open && level > 0.055) { open = true; lastChange = t; avatar.classList.add('mouth-open'); }
+        else if (open && level < 0.03) { open = false; lastChange = t; avatar.classList.remove('mouth-open'); }
+      }
+    };
+    audio.addEventListener('play', () => { if(audioCtx.state==='suspended') audioCtx.resume(); requestAnimationFrame(tick); });
+    return true;
+  } catch(e){ avatar.classList.add('flap'); return false; } // fallback: CSS flap
+}
+
+async function pump(){ if(busy||!queue.length) return; busy=true; await present(queue.shift()); busy=false; pump(); }
+
+function present(m){
+  return new Promise((resolve) => {
+    const bubble = document.createElement('div');
+    let answer;
+    if (m.type === 'alert') {
+      answer = String(m.text||'');
+      bubble.className = 'bubble alert ' + (m.kind||'');
+      bubble.innerHTML =
+        `<div class="head"><span class="dot"></span><span class="who">✦ ${esc(m.label||'ALERT')}</span></div>`
+        + `<div class="a">${esc(answer)}</div>`;
+    } else {
+      answer = String(m.answer||'');
+      bubble.className = 'bubble';
+      bubble.innerHTML =
+        `<div class="head"><span class="dot"></span><span class="who">@${esc(m.user)}</span><span class="tag">asked Virtual Nick</span></div>`
+        + `<div class="q"><b>Q:</b> ${esc(m.question)}</div><div class="a">${esc(answer)}</div>`;
+    }
+    bubbles.appendChild(bubble);
+    avatar.classList.add('replying');
+
+    const done = () => {
+      avatar.classList.remove('replying','mouth-open','flap');
+      bubble.classList.add('out');
+      setTimeout(()=>{ bubble.remove(); resolve(); }, 450);
+    };
+
+    if (m.audio) {
+      const audio = new Audio(m.audio);
+      lipSync(audio);
+      audio.play().catch(()=>{ avatar.classList.add('flap'); });
+      audio.onended = () => { avatar.classList.remove('mouth-open','flap'); setTimeout(done, 650); };
+      audio.onerror = () => setTimeout(done, Math.max(4000, answer.length*55));
+    } else if (m.demo) {
+      avatar.classList.add('flap');
+      setTimeout(()=>avatar.classList.remove('flap'), 4000);
+      setTimeout(done, 5000);
+    } else {
+      setTimeout(done, Math.max(4500, answer.length*55));
+    }
+  });
+}
+
+connect();
+
+// Preview: /overlay?demo=1 shows a sample talking reply (face fades in + mouth flaps) + a toast.
+if (location.search.includes('demo')) {
+  handleNowPlaying({ status:'Playing', title:'Demo Song', artist:'Demo Artist', album:'Demo Album', length:276, position:212 });
+  handleQueue([{pos:1,title:'Sample Track One',by:'viewer1'},{pos:2,title:'Sample Track Two',by:'viewer2'},{pos:3,title:'Sample Track Three',by:'viewer3'},{pos:4,title:'Sample Track Four',by:'viewer4'},{pos:5,title:'Sample Track Five',by:'viewer5'}]);
+  setTimeout(()=>{ queue.push({ type:'ai', user:'demo_viewer', question:'is the avatar working?', answer:'Yep, Virtual Nick is live and lip-syncing. Lets go chat', demo:true }); pump(); }, 300);
+  setTimeout(()=> showToast({ label:'TIMEOUT', text:'spammer (60s) — too many caps' }), 600);
+}
+</script>
+</body>
+</html>

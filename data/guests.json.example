@@ -1,0 +1,15 @@
+{
+  "_comment": "Per-channel context for OTHER streamers' channels your bot also moderates/chats in (besides your home channel). Key = their Twitch login (lowercase). Leave as {} if you only run the bot on your own channel. Example entry below — delete it.",
+  "example_guest_login": {
+    "pronouns": "they/them",
+    "about": "One line about this streamer so the bot talks about them correctly.",
+    "aiCooldownSec": 15,
+    "persona": "OPTIONAL. Override the bot's default tone on this channel (e.g. 'be snarky and sarcastic here, that's the vibe they want'). Omit to use the default tone.",
+    "people": [
+      {
+        "name": "someregular",
+        "note": "Optional notes about regulars in THIS guest's channel."
+      }
+    ]
+  }
+}
