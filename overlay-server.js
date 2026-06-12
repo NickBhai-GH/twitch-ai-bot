@@ -1,7 +1,7 @@
 'use strict';
 
 // Standalone overlay service entry point. Runs as its own systemd unit
-// (nickbhai-overlay.service) so the overlay, song queue, and jukebox keep serving
+// (twitch-bot-overlay.service) so the overlay, song queue, and jukebox keep serving
 // even while the bot restarts or crashes.
 
 require('dotenv').config();

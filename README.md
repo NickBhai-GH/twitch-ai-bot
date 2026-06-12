@@ -57,7 +57,6 @@ the matching features on; missing scopes are logged, never crash.
 
 ```bash
 npm run selftest    # offline logic check, no Twitch needed
-npm run test-brain  # check the local AI answers
 npm start           # start the bot (leave running while you stream)
 ```
 

@@ -9,7 +9,7 @@
   * { margin:0; box-sizing:border-box; }
   html, body { background:transparent; overflow:hidden; font-family:'JetBrains Mono', ui-monospace, monospace; }
 
-  /* Virtual Nick: face anchored bottom-left (fixed), faded when idle, full while replying.
+  /* the AI: face anchored bottom-left (fixed), faded when idle, full while replying.
      Speech bubbles appear to its right. Both fixed so the face never shifts position. */
   #vn { position:fixed; inset:0; pointer-events:none; }
   #bubbles { position:fixed; left:300px; bottom:54px; display:flex; flex-direction:column-reverse; gap:10px; }
@@ -164,8 +164,8 @@
   <div id="vn">
     <div id="bubbles"></div>
     <div id="avatar">
-      <img class="closed" src="/avatar/nick-closed-sketch.png" alt="">
-      <img class="open" src="/avatar/nick-open-sketch.png" alt="">
+      <img class="closed" src="/avatar/avatar-closed-sketch.png" alt="">
+      <img class="open" src="/avatar/avatar-open-sketch.png" alt="">
     </div>
   </div>
 
@@ -182,8 +182,8 @@ const toasts = document.getElementById('toasts');
   document.body.className = document.body.className.replace(/\blook-\w+\b/g,'').trim();
   document.body.classList.add('look-'+look);
   const sketch = look==='sketch';
-  avatar.querySelector('.closed').src = sketch ? '/avatar/nick-closed-sketch.png' : '/avatar/nick-closed.png';
-  avatar.querySelector('.open').src   = sketch ? '/avatar/nick-open-sketch.png'   : '/avatar/nick-open.png';
+  avatar.querySelector('.closed').src = sketch ? '/avatar/avatar-closed-sketch.png' : '/avatar/avatar-closed.png';
+  avatar.querySelector('.open').src   = sketch ? '/avatar/avatar-open-sketch.png'   : '/avatar/avatar-open.png';
 })();
 const queue = [];
 let busy = false;
@@ -285,7 +285,7 @@ function present(m){
       answer = String(m.answer||'');
       bubble.className = 'bubble';
       bubble.innerHTML =
-        `<div class="head"><span class="dot"></span><span class="who">@${esc(m.user)}</span><span class="tag">asked Virtual Nick</span></div>`
+        `<div class="head"><span class="dot"></span><span class="who">@${esc(m.user)}</span><span class="tag">asked the AI</span></div>`
         + `<div class="q"><b>Q:</b> ${esc(m.question)}</div><div class="a">${esc(answer)}</div>`;
     }
     bubbles.appendChild(bubble);
@@ -319,7 +319,7 @@ connect();
 if (location.search.includes('demo')) {
   handleNowPlaying({ status:'Playing', title:'Demo Song', artist:'Demo Artist', album:'Demo Album', length:276, position:212 });
   handleQueue([{pos:1,title:'Sample Track One',by:'viewer1'},{pos:2,title:'Sample Track Two',by:'viewer2'},{pos:3,title:'Sample Track Three',by:'viewer3'},{pos:4,title:'Sample Track Four',by:'viewer4'},{pos:5,title:'Sample Track Five',by:'viewer5'}]);
-  setTimeout(()=>{ queue.push({ type:'ai', user:'demo_viewer', question:'is the avatar working?', answer:'Yep, Virtual Nick is live and lip-syncing. Lets go chat', demo:true }); pump(); }, 300);
+  setTimeout(()=>{ queue.push({ type:'ai', user:'demo_viewer', question:'is the avatar working?', answer:'Yep, the AI is live and lip-syncing. Lets go chat', demo:true }); pump(); }, 300);
   setTimeout(()=> showToast({ label:'TIMEOUT', text:'spammer (60s) — too many caps' }), 600);
 }
 </script>

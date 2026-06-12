@@ -1,4 +1,4 @@
-// NickBhai Jukebox — runs inside music.youtube.com (Nick's logged-in tab).
+// Jukebox now-playing bridge — runs inside a logged-in music.youtube.com tab.
 // Plays the stream song-request queue in HIS session by navigating to each track.
 // - YT Music fires no reliable "ended" event, so we POLL time and advance near the end.
 // - Forces "Song" (audio) mode after each load.

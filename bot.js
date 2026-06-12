@@ -19,7 +19,6 @@ const tts = require('./lib/tts');
 const nowplaying = require('./lib/nowplaying');
 const chatlog = require('./lib/chatlog');
 const greetings = require('./lib/greetings');
-const alertpause = require('./lib/alertpause');
 const eventsub = require('./lib/eventsub');
 const guests = require('./lib/guests');
 const regulars = require('./lib/regulars');
@@ -44,7 +43,7 @@ const cfg = {
   maxQuestionChars: Number(process.env.MAX_QUESTION_CHARS || 400),
   enableOverlay: process.env.ENABLE_OVERLAY !== 'false',
   enableVoice: process.env.ENABLE_VOICE !== 'false',
-  // Spoken alerts (Virtual Nick reads follows/subs/cheers/raids aloud on the overlay).
+  // Spoken alerts (Virtual the broadcaster reads follows/subs/cheers/raids aloud on the overlay).
   // Needs overlay + voice. Set ENABLE_VOICE_ALERTS=false to silence them independently.
   enableVoiceAlerts: process.env.ENABLE_VOICE_ALERTS !== 'false',
   overlayPort: Number(process.env.OVERLAY_PORT || 4747),
@@ -57,11 +56,11 @@ const triggers = [cfg.username, ...cfg.aliases].filter(Boolean);
 // Proactive snarky clapback at obvious troll bait (not bannable). On by default; set
 // SNARK_CLAPBACK=false to silence it. Only fires on non-immune, non-regular, non-trusted users.
 const snarkEnabled = process.env.SNARK_CLAPBACK !== 'false';
-// Proactive snark is suppressed entirely on PROTECT-mode channels (#nickbhai): the Hinglish
-// false-positive snarks at innocent viewers were the whole problem we're fixing (2026-06-09).
+// Proactive snark is suppressed entirely on PROTECT-mode channels (the home channel): the Hinglish
+// false-positive snarks at innocent viewers were the whole problem we're fixing.
 function snarkOn(channel) { return snarkEnabled && moderation.modeFor(channel) !== 'protect'; }
 // Hard gate before any proactive snark: the 8B bait detector over-fires on benign lines (it
-// snarked "byebyee goodnighttt!" and an emote on Kaze's stream). Never snark farewells/greetings,
+// snarked "byebyee goodnighttt!" and an emote on a guest streamer's stream). Never snark farewells/greetings,
 // short reactions, gratitude, or emote-only/too-short messages, regardless of the model's label.
 // De-elongates ("goodnighttt"->"goodnight") + tokenizes so concatenation/stretching can't dodge
 // it. Deliberately errs toward NOT snarking (a missed snark is harmless; snarking a nice viewer isn't).
@@ -96,10 +95,10 @@ function snarkWorthy(text) {
 const RAID_GRACE_MS = 3 * 60 * 1000;
 const recentRaid = new Map(); // norm(channel) -> ts of last raid
 function inRaidGrace(ch) { const t = recentRaid.get(ch); return t != null && (Date.now() - t) < RAID_GRACE_MS; }
-// "Be VERY sure" (Nick 2026-06-05): proactive snark may ONLY clap back at a genuine STRANGER — a
+// "Be VERY sure" (the broadcaster: proactive snark may ONLY clap back at a genuine STRANGER — a
 // free viewer with no standing and barely any history here. Anyone we already know (sub/VIP/mod,
 // trusted, lenient, an established regular, or just someone we've seen say a few normal things) is
-// NEVER snarked, however their joke reads. EVERY snark FP on Ana's stream hit a known chatter
+// NEVER snarked, however their joke reads. EVERY snark FP on a guest streamer's stream hit a known chatter
 // (n=16..348 clean msgs); a real troll arrives at n≈0. This standing lock is the primary guard;
 // the wholesomeness verify (ai.verifySnark) is the backup for the rare actual stranger.
 const SNARK_STRANGER_MAXHIST = Number(process.env.SNARK_STRANGER_MAXHIST || 5);
@@ -141,7 +140,7 @@ function aiOnCooldown(user) {
   aiCooldown.set(user, Date.now());
   return false;
 }
-// Optional CHANNEL-WIDE conversational cooldown (e.g. Kaze: aiCooldownSec=15 in guests.json):
+// Optional CHANNEL-WIDE conversational cooldown (e.g. a guest streamer: aiCooldownSec=15 in guests.json):
 // the bot answers @mention chat at most once per N seconds in that channel, to throttle the
 // back-and-forth. Applies ONLY to chat replies — moderation/boomerang ignores it.
 const aiChannelCooldown = new Map();
@@ -189,70 +188,6 @@ const sendTo = (channel, msg) => {
 // Home-channel sender (timers, greetings, mod announcements all post to the home channel).
 const say = (msg) => sendTo(cfg.channel, msg);
 
-// ---------- Local alert endpoint (IRL stream guardian) ----------
-// A tiny LOOPBACK-ONLY HTTP server so the failover watchdog + the `irl-stream-guardian`
-// Claude skill can post a status line to #nickbhai chat (Nick/wife watch chat on the
-// phone while away from the PC). Loopback-bound = no external exposure; mirrors the
-// no-auth pattern of the overlay /emit endpoint. POST /alert {text[,prefix]} -> say().
-const alertHttp = require('http');
-const alertPort = Number(process.env.ALERT_PORT || 4748);
-let lastAlert = { text: '', at: 0 };
-function readBody(req) {
-  return new Promise((resolve) => {
-    let b = '';
-    req.on('data', (d) => { b += d; if (b.length > 1e5) req.destroy(); });
-    req.on('end', () => { try { resolve(JSON.parse(b || '{}')); } catch { resolve({}); } });
-    req.on('error', () => resolve({}));
-  });
-}
-const alertServer = alertHttp.createServer(async (req, res) => {
-  const p = (req.url || '/').split('?')[0];
-  // Health probe: lets the watchdog/skill confirm the bot is up AND connected to IRC.
-  if (p === '/health') {
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ ok: true, connected: client.readyState() === 'OPEN', channel: cfg.channel }));
-  }
-  if (p === '/alert' && req.method === 'POST') {
-    const b = await readBody(req);
-    let text = String(b.text || '').replace(/[\r\n]+/g, ' ').trim();
-    if (!text) { res.writeHead(400, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ ok: false, error: 'empty text' })); }
-    if (b.prefix) text = String(b.prefix).trim() + ' ' + text;
-    // Twitch rejects an identical message within ~30s; append an unobtrusive clock so
-    // back-to-back guardian alerts (e.g. flip then recover) are never silently dropped.
-    if (text === lastAlert.text && Date.now() - lastAlert.at < 35000) {
-      const t = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-      text = text + ' (' + t + ')';
-    }
-    text = text.slice(0, 480); // Twitch hard limit is 500; leave headroom.
-    if (client.readyState() !== 'OPEN') {
-      res.writeHead(503, { 'Content-Type': 'application/json' });
-      return res.end(JSON.stringify({ ok: false, error: 'irc not connected' }));
-    }
-    say(text);
-    lastAlert = { text, at: Date.now() };
-    console.log('[alert-endpoint] posted to #' + cfg.channel + ': ' + text);
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ ok: true, posted: text }));
-  }
-  res.writeHead(404); res.end('not found');
-});
-alertServer.on('error', (e) => console.error('[alert-endpoint] server error:', e.message));
-alertServer.listen(alertPort, '127.0.0.1', () => console.log('[alert-endpoint] guardian alert endpoint on http://127.0.0.1:' + alertPort + ' (POST /alert)'));
-
-// ---------- IRL guardian command bridge (chat -> terminal Claude) ----------
-// When the broadcaster (or a configured operator) types "!g <text>" / "!guardian <text>"
-// in #nickbhai from the road, append it to an inbox file that the looping
-// irl-stream-guardian Claude polls + acts on. INBOUND counterpart to /alert (outbound).
-// Operator-gated so random viewers can't drive Claude. GUARDIAN_OPERATORS = extra logins.
-const GUARDIAN_INBOX = process.env.GUARDIAN_INBOX || ((process.env.HOME || '.') + '/stream-tools/guardian-inbox.jsonl');
-const guardianOps = new Set((process.env.GUARDIAN_OPERATORS || '').split(',').map((s) => s.toLowerCase().trim()).filter(Boolean));
-const isGuardianOperator = (login) => login === cfg.channel || guardianOps.has(login);
-const GUARDIAN_CMD_RE = /^!(?:g|guardian)(?:\s|$)/i;
-function appendGuardianInbox(user, text) {
-  const line = JSON.stringify({ ts: Date.now(), iso: new Date().toISOString(), user, text }) + '\n';
-  fs.appendFile(GUARDIAN_INBOX, line, (e) => { if (e) console.error('[guardian] inbox write failed:', e.message); });
-}
-
 // ---------- Moderation enforcement ----------
 let canBan = false; // moderator:manage:banned_users
 let canDelete = false; // moderator:manage:chat_messages
@@ -296,7 +231,7 @@ let judgeBusy = false;
 function maybeAIJudge(message, tags, level, channel) {
   const f = moderation.filtersFor(norm(channel));
   // Run the judge if EITHER the toxicity backstop is on OR snark is on (snark-only channels like
-  // Ana/Kaze keep the judge for bait→clapback but never act on its toxic verdict — see below).
+  // a guest streamer/a guest streamer keep the judge for bait→clapback but never act on its toxic verdict — see below).
   if ((!f.aiModeration.enabled && !snarkEnabled) || judgeBusy) return;
   const login = (tags.username || '').toLowerCase();
   // Skip mods/broadcaster, trusted, lenient, AND established regulars — the 8B judge
@@ -314,7 +249,7 @@ function maybeAIJudge(message, tags, level, channel) {
       // the precise layers (slur username / slur word list) flag suspects.
       if (v.toxic && f.aiModeration.enabled) {
         // Toxicity backstop — ONLY acts where aiModeration is enabled (home). On snark-only
-        // channels (Ana/Kaze) a toxic verdict is intentionally ignored (no deletes/timeouts).
+        // channels (a guest streamer/a guest streamer) a toxic verdict is intentionally ignored (no deletes/timeouts).
         // Log what the AI flagged (with the text) so false positives are reviewable later.
         chatlog.log({ type: 'ai-mod', channel: norm(channel), user: login, text: clean, reason: v.reason, action: f.aiModeration.action });
         applyDecision({ action: f.aiModeration.action, duration: f.aiModeration.duration, reason: 'AI: ' + v.reason, tier: 'soft' }, tags, channel, message);
@@ -436,7 +371,7 @@ if (ambientEnabled) {
 
 // ---- Deferred, BATCHED, context-aware moderation (ENABLE_DEFERRED_MOD) -----------
 // AI moderation is the primary path here, but it must NOT hog the GPU (the 8B shares the
-// 2060 with whatever Nick is gaming). Per Nick: "once every 10s, maybe even 60s — messages
+// the GPU with whatever the broadcaster is gaming). Per the broadcaster: "once every 10s, maybe even 60s — messages
 // don't need to be deleted fast asf." So instead of one inference per message, eligible
 // messages are queued, held MOD_DELAY for after-context, and then a worker wakes every
 // MOD_TICK_SEC and judges a whole BATCH of them in a SINGLE inference (ai.judgeBatch) — one
@@ -514,7 +449,7 @@ async function processModBatch() {
       const job = it.job;
       // Toxicity acts only when it SHOULD: the harassment/contextual path (borderline) always
       // protects; the general backstop acts ONLY where aiModeration is enabled (home). On a
-      // snark-only channel (Ana/Kaze) a non-borderline toxic verdict is intentionally ignored.
+      // snark-only channel (a guest streamer/a guest streamer) a non-borderline toxic verdict is intentionally ignored.
       if (v.toxic && (job.borderline || moderation.filtersFor(ch).aiModeration.enabled)) {
         chatlog.log({ type: 'ai-mod', channel: ch, user: it.login, text: it.clean, reason: (job.borderline ? 'contextual: ' : 'AI: ') + (v.reason || ''), action: 'deferred-batch', scene: ctx.scene });
         if (job.borderline) {
@@ -586,20 +521,20 @@ async function trustGate(channel, tags, message, level) {
   const who = tgts.map((t) => t.name).join(', ');
   chatlog.log({ type: 'trust-gate', channel: ch, user: login, text: clean, target: who, action: 'remove' });
   console.log(`[trustgate] [#${ch}] low-trust ${login} aimed aggression at ${who}: "${clean.slice(0, 70)}"`);
-  // SOFT tier: on standground channels (Nick/Kaze) this becomes a clapback instead of a removal.
+  // SOFT tier: on standground channels (the broadcaster/a guest streamer) this becomes a clapback instead of a removal.
   applyDecision({ ...moderation.escalate(login, 'delete', 0), reason: 'low-trust targeting of a member', tier: 'soft' }, tags, channel, message);
   return true;
 }
 
-// Mode-aware dispatch (Nick 2026-06-04: "I don't want ANY messages deleted, just snarky —
-// only Ana gets the better mod with deleted messages").
-//   STANDGROUND channels (#nickbhai + #kazehub): NOTHING is ever removed. A genuine bad-behavior
+// Mode-aware dispatch (the broadcaster: "I don't want ANY messages deleted, just snarky —
+// only a guest streamer gets the better mod with deleted messages").
+//   STANDGROUND channels (the home channel + a guest channel): NOTHING is ever removed. A genuine bad-behavior
 //   hit (hard tier = slur/harassment/banned/username; soft tier = AI-toxic/bait/trust-gate/
 //   injection) becomes a snarky CLAPBACK instead. Pure nuisance/formatting hits (caps, symbols,
 //   emotes, repetition, length, links — no `tier`) are just LEFT ALONE (no delete, no snark —
 //   snarking someone for "yoooo" or a link is dumb).
-//   STRICT channels (#chillwithana = Ana): full enforcement (delete/timeout/ban) as before.
-// ⚠️ Tradeoff Nick accepted: a genuine slur on #nickbhai/#kazehub is now snarked, not removed —
+//   STRICT channels (a guest channel = a guest streamer): full enforcement (delete/timeout/ban) as before.
+// ⚠️ Tradeoff the broadcaster accepted: a genuine slur on the home channel/a guest channel is now snarked, not removed —
 //   so it stays visible (small Twitch-ToS exposure on his own channel). Toggle back per-decision
 //   by enforcing hard-tier if he ever wants it.
 function applyDecision(decision, tags, channel, message) {
@@ -607,20 +542,20 @@ function applyDecision(decision, tags, channel, message) {
   const mode = moderation.modeFor(norm(channel));
   if (mode === 'standground') {
     if (decision.tier === 'hard' || decision.tier === 'soft') clapback(tags, channel, message, decision.reason);
-    return; // never remove anything on standground channels (Kaze)
+    return; // never remove anything on standground channels (a guest streamer)
   }
   if (mode === 'protect') {
-    // #nickbhai (Nick 2026-06-09): no snark; SOFT hits silent; HARD hits act only vs a NEW account.
+    // the home channel (the broadcaster: no snark; SOFT hits silent; HARD hits act only vs a NEW account.
     if (decision.tier === 'hard') protectEnforce(decision, tags, channel, message);
     return; // soft tier = log-only (kills the false-positive clapbacks on Hinglish banter)
   }
-  enforce(decision, tags, channel, message); // strict channels (Ana) only
+  enforce(decision, tags, channel, message); // strict channels (a guest streamer) only
 }
 
-// PROTECT-mode enforcement (#nickbhai): a HARD-tier hit (slur / sexual harassment / group hate)
+// PROTECT-mode enforcement (the home channel): a HARD-tier hit (slur / sexual harassment / group hate)
 // is actioned ONLY when the sender is a brand-NEW account (< PROTECT_MAX_ACCT_DAYS) that isn't a
-// regular/trusted/lenient — i.e. a throwaway like noturtype7. Action is delete + timeout, NEVER an
-// auto-ban (Nick bans manually). Established users and old-account friends (who say edgy banter)
+// regular/trusted/lenient — i.e. a throwaway like a throwaway account. Action is delete + timeout, NEVER an
+// auto-ban (the broadcaster bans manually). Established users and old-account friends (who say edgy banter)
 // are SPARED and just logged for his review. Unknown account age => treat as NOT new => spare.
 const PROTECT_MAX_ACCT_DAYS = Number(process.env.PROTECT_MAX_ACCT_DAYS || 30);
 const PROTECT_TIMEOUT_SEC = Number(process.env.PROTECT_TIMEOUT_SEC || 600);
@@ -649,7 +584,7 @@ async function protectEnforce(decision, tags, channel, message) {
 }
 
 // Roast an offender instead of actioning them (standground mode). Light per-user + per-channel
-// cooldown so the bot itself doesn't flood; otherwise it keeps roasting (no escalation, per Nick).
+// cooldown so the bot itself doesn't flood; otherwise it keeps roasting (no escalation, per the broadcaster).
 async function clapback(tags, channel, message, reason) {
   const ch = norm(channel);
   const login = (tags.username || '').toLowerCase();
@@ -666,12 +601,12 @@ async function clapback(tags, channel, message, reason) {
 // Short host descriptor — gender lets the judge read "cunt" aimed at the male streamer as banter.
 function streamerDesc(channel) {
   const c = norm(channel);
-  if (isHome(channel)) return 'NickBhai (he/him), a man';
+  if (isHome(channel)) return process.env.STREAMER_DESC || cfg.channel;
   const meta = guests.get(c) || {};
   return c + (meta.pronouns ? ' (' + meta.pronouns + ')' : '');
 }
 
-// A context-dependent slur (cunt/bitch/whore/...) was used. Per Nick: don't time out blindly
+// A context-dependent slur (cunt/bitch/whore/...) was used. Per the broadcaster: don't time out blindly
 // — let the AI rule on it WITH recent-chat context, even a few seconds late. Serialized via
 // judgeBusy with a short retry so it is NEVER dropped, but never runs two 8B calls at once.
 function reviewContextualSlur(message, tags, level, channel, tries = 0) {
@@ -719,13 +654,13 @@ function maybeAutoTranslate(channel, tags, message) {
     .finally(() => { translateBusy = false; });
 }
 
-// "Boomerang mod" (Kaze's request, per-channel `boomerangMod`): if a viewer asks the bot to
+// "Boomerang mod" (a guest streamer's request, per-channel `boomerangMod`): if a viewer asks the bot to
 // ban/timeout SOMEONE ELSE, don't comply — playfully time the REQUESTER out 10s with snark.
 const MOD_VERB_RE = /\b(ban|timeout|time ?out|mute|silence|unban|vanish)\b/i;
 const PRONOUN_TARGET_RE = /\b(him|her|them|they|this guy|that guy|this dude|that dude|this person|that person|that mf|this mf)\b/i;
 const DURATION_RE = /\b\d+\s*(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours|day|days|week|weeks|month|months|year|years|yr|yrs)\b/i;
-// verb directly followed by a name-like token that ISN'T a generic word ("ban dragonmonk",
-// "timeout sidprimee") — excludes capability questions like "ban people" / "timeout me".
+// verb directly followed by a name-like token that ISN'T a generic word ("ban someuser",
+// "timeout someuser") — excludes capability questions like "ban people" / "timeout me".
 const VERB_NAME_TARGET_RE = /\b(?:ban|time ?out|mute|silence)\s+@?(?!me\b|us\b|people\b|everyone\b|anyone\b|someone\b|somebody\b|him\b|her\b|them\b|this\b|that\b|for\b|the\b|a\b)[a-z0-9_]{2,}/i;
 function isModActionRequest(q) {
   if (!MOD_VERB_RE.test(q)) return false; // \b: "banned"/"timeouts" as words still hit; "ban" inside another word won't
@@ -741,7 +676,6 @@ const BOOMERANG_LINES = [
   'the only one getting bonked here is you, rat. 10 seconds.',
   'lol no. but I AM timing out tattletales today — byeee for 10.',
   'cute that you thought I\'d listen. 10 seconds in the bin for you instead.',
-  'I answer to Kaze, not you — and Kaze finds snitching hilarious. 10s.',
 ];
 const pickBoomerang = () => BOOMERANG_LINES[Math.floor(Math.random() * BOOMERANG_LINES.length)];
 
@@ -758,8 +692,6 @@ client.on('connected', async (addr, port) => {
   // Live title/category is refreshed on-demand when the bot is @mentioned (see ai path),
   // so the AI knows what's actually happening (co-working / gaming / IRL). No idle polling.
   livecontext.start();
-  // Honor the dashboard's manual "alerts paused" switch (mutes spoken + on-screen alerts).
-  alertpause.start();
   // Follows come via EventSub (not IRC). Subs/cheers/raids are handled by tmi.js below.
   // Follows are VOICE-ONLY (no chat post) — they used to spam chat with hundreds of
   // "thanks for the follow" lines during a follow-bot flood. There is NO auto-cap (a legit
@@ -786,9 +718,9 @@ client.on('message', async (channel, tags, message, self) => {
   const moderated = (home || moderation.isModeratedChannel(norm(channel))) && !KNOWN_BOTS.has(login);
   // levelOf uses the CURRENT channel so the channel's own broadcaster/mods are immune.
   const level = moderated ? perms.levelOf(tags, norm(channel)) : 0;
-  // ---- Channel-point redeem capture (DATA-GATHERING ONLY, 2026-06-04) ----------------
+  // ---- Channel-point redeem capture (DATA-GATHERING ONLY, ----------------
   // A message sent THROUGH a channel-points reward carries the `custom-reward-id` IRCv3 tag
-  // (no API/auth needed — works on Kaze's channel too). Goal: understand redeems (e.g. Kaze's
+  // (no API/auth needed — works on a guest streamer's channel too). Goal: understand redeems (e.g. a guest streamer's
   // "timeout someone" reward) so the judge never misreads them. For now we ONLY observe: log
   // the reward id + text so the next real stream gives us actual samples (the reward TITLE is
   // broadcaster-private, so we fingerprint by id + hand-label later). No behavior change yet.
@@ -798,7 +730,7 @@ client.on('message', async (channel, tags, message, self) => {
     chatlog.log({ type: 'redeem', channel: norm(channel), user: login, rewardId, text: message });
   }
 
-  // ---- Moderation: home + configured friends' channels (chillwithana, kazehub) ----
+  // ---- Moderation: home + configured friends' channels (a guest channel, a guest channel) ----
   if (moderated) {
     // Keep this line in the channel's recent-chat buffer for AI context (before any action).
     const msgId = noteRecent(channel, login, message);
@@ -831,7 +763,7 @@ client.on('message', async (channel, tags, message, self) => {
       if (isContextual) enqueueJudge({ channel, tags, message, level, msgId, borderline: true });
       else if (deferredEligible(tags, level, channel, clean, F)
           // Judge a non-borderline line if the toxicity backstop is on (home), OR — on a snark-only
-          // channel (Ana/Kaze) — only when the sender is a true stranger eligible for a clapback,
+          // channel (a guest streamer/a guest streamer) — only when the sender is a true stranger eligible for a clapback,
           // so we never burn an inference judging a known chatter we'd never snark anyway.
           && (F.aiModeration.enabled || (snarkEnabled && snarkStranger(channel, login, level)))) {
         enqueueJudge({ channel, tags, message, level, msgId, borderline: false });
@@ -846,18 +778,6 @@ client.on('message', async (channel, tags, message, self) => {
   // ---- Home channel only: commands, chat capture, timers ----
   if (home) {
     timers.onMessage();
-
-    // IRL guardian command bridge: "!g <text>" from the broadcaster/operators -> inbox file
-    // for the looping guardian Claude. Intercepted BEFORE the normal "!" command handler.
-    if (GUARDIAN_CMD_RE.test(message)) {
-      if (isGuardianOperator(login)) {
-        const text = message.replace(GUARDIAN_CMD_RE, '').trim();
-        appendGuardianInbox(login, text);
-        say(`@${tags['display-name'] || login} 📥 queued for guardian${text ? `: "${text.slice(0, 80)}"` : ' (status check)'}`);
-        console.log(`[guardian] queued from ${login}: ${text || '(status check)'}`);
-      }
-      return;
-    }
 
     // Commands
     if (message.startsWith('!')) {
@@ -913,11 +833,11 @@ client.on('message', async (channel, tags, message, self) => {
     return;
   }
 
-  // OWNER TEACHES THE BOT A FACT (Nick: "auto-capture from my chat"). When NickBhai (the owner)
+  // OWNER TEACHES THE BOT A FACT (the broadcaster: "auto-capture from my chat"). When the broadcaster (the owner)
   // @mentions and states a durable fact about a person, extract + persist it so the bot REMEMBERS
   // (home -> lore.json regulars, guest -> guests.json people; both hot-reload). Runs before the
   // cooldown so teaching is never gated. Owner-only. Two paths: an EXPLICIT "make note/remember…"
-  // trigger that ALWAYS captures (incl. Nick's own stance toward a person), and the passive
+  // trigger that ALWAYS captures (incl. the broadcaster's own stance toward a person), and the passive
   // looksLikeFact heuristic for offhand "X is Y" statements. On a save it confirms and skips reply.
   if (login === cfg.channel) {
     const explicitPayload = teach.explicitTrigger(question);
@@ -932,7 +852,7 @@ client.on('message', async (channel, tags, message, self) => {
           return;
         }
       }
-      // Explicit command but nothing usable extracted → tell Nick instead of silently chatting.
+      // Explicit command but nothing usable extracted → tell the broadcaster instead of silently chatting.
       if (explicitPayload) {
         sendTo(channel, `@${tags['display-name'] || tags.username} couldn't tell who that's about — try "make note <name> <fact>".`);
         console.log(`[teach] [#${norm(channel)}] explicit trigger, no person extracted from: "${explicitPayload}"`);
@@ -942,7 +862,7 @@ client.on('message', async (channel, tags, message, self) => {
   }
 
   // Conversational AI back-and-forth — per-user cooldown PLUS an optional channel-wide
-  // cooldown (Kaze = 15s). Both gate ONLY chat replies, never the boomerang above.
+  // cooldown (a guest streamer = 15s). Both gate ONLY chat replies, never the boomerang above.
   if (aiOnCooldown(norm(channel) + ':' + login)) return;
   if (aiChannelOnCooldown(norm(channel))) return;
   console.log(`[ai] #${norm(channel)} ${login}: ${q.slice(0, 80)}`);
@@ -951,7 +871,7 @@ client.on('message', async (channel, tags, message, self) => {
     // knows what's actually happening. No mention = no poll.
     await livecontext.ensureFresh(norm(channel));
     // Who's asking? Pass identity + role so "who am I?" stops being a blind guess and the
-    // bot recognises the owner (Nick) / regulars. levelOf is per-channel (broadcaster of the
+    // bot recognises the owner (the broadcaster) / regulars. levelOf is per-channel (broadcaster of the
     // CURRENT channel = level 4), so it works on guest channels too.
     const speaker = {
       name: tags['display-name'] || tags.username,
@@ -984,13 +904,10 @@ client.on('message', async (channel, tags, message, self) => {
 });
 
 // ---------- Thank-yous for subs / cheers / raids (follows handled via EventSub) ----------
-// greet()    → chat line.  announce() → Virtual Nick speaks it + shows an alert bubble.
+// greet()    → chat line.  announce() → Virtual the broadcaster speaks it + shows an alert bubble.
 function greet(kind, vars) { const m = greetings.render(kind, vars); if (m) say(m); }
 async function announce(kind, vars) {
   if (!cfg.enableVoiceAlerts || !cfg.enableOverlay) return;
-  // Manual kill-switch: when Nick hits "alerts paused" on the dashboard, suppress the
-  // spoken + on-screen alert (the dashboard alerts tab still logs the event).
-  if (alertpause.isPaused()) { console.log(`[alert] ${kind} suppressed (alerts paused)`); return; }
   const text = greetings.renderVoice(kind, vars);
   if (!text) return;
   let audio = null;

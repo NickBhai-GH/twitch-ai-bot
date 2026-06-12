@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "NickBhai Jukebox (YouTube Music)",
+  "name": "Jukebox Now-Playing Bridge",
   "version": "1.2",
   "description": "Plays the stream song-request queue in your logged-in YouTube Music tab.",
   "host_permissions": [
@@ -14,5 +14,5 @@
       "run_at": "document_idle"
     }
   ],
-  "action": { "default_title": "NickBhai Jukebox — runs on music.youtube.com" }
+  "action": { "default_title": "Jukebox bridge — runs on music.youtube.com" }
 }

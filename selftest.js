@@ -17,15 +17,15 @@ function ok(name, cond) {
   else { fail++; console.log('  FAIL ' + name); }
 }
 const noop = () => {};
-const ctx = (over) => ({ args: [], tags: {}, level: 0, channelLogin: 'nickbhai', store, say: noop, ...over });
+const ctx = (over) => ({ args: [], tags: {}, level: 0, channelLogin: 'streamer', store, say: noop, ...over });
 
 (async () => {
   console.log('\n[permissions]');
-  ok('broadcaster', perms.levelOf({ username: 'nickbhai', badges: {} }, 'nickbhai') === perms.LEVELS.broadcaster);
-  ok('moderator', perms.levelOf({ username: 'm', mod: true, badges: {} }, 'nickbhai') === perms.LEVELS.moderator);
-  ok('vip', perms.levelOf({ username: 'v', badges: { vip: '1' } }, 'nickbhai') === perms.LEVELS.vip);
-  ok('subscriber', perms.levelOf({ username: 's', subscriber: true, badges: {} }, 'nickbhai') === perms.LEVELS.subscriber);
-  ok('everyone', perms.levelOf({ username: 'e', badges: {} }, 'nickbhai') === perms.LEVELS.everyone);
+  ok('broadcaster', perms.levelOf({ username: 'streamer', badges: {} }, 'streamer') === perms.LEVELS.broadcaster);
+  ok('moderator', perms.levelOf({ username: 'm', mod: true, badges: {} }, 'streamer') === perms.LEVELS.moderator);
+  ok('vip', perms.levelOf({ username: 'v', badges: { vip: '1' } }, 'streamer') === perms.LEVELS.vip);
+  ok('subscriber', perms.levelOf({ username: 's', subscriber: true, badges: {} }, 'streamer') === perms.LEVELS.subscriber);
+  ok('everyone', perms.levelOf({ username: 'e', badges: {} }, 'streamer') === perms.LEVELS.everyone);
 
   console.log('\n[moderation]');
   moderation.setFilter('bannedWords.words', ['heckword']);
@@ -38,9 +38,9 @@ const ctx = (over) => ({ args: [], tags: {}, level: 0, channelLogin: 'nickbhai',
   ok('emote spam caught', !!moderation.check('x', { username: 'em1', emotes: { '1': Array(9).fill('0-0') } }, 0));
 
   console.log('\n[variables]');
-  ok('user+args', await variables.resolve('$(user) said $(args)', ctx({ tags: { 'display-name': 'Nick' }, args: ['hi', 'there'] })) === 'Nick said hi there');
+  ok('user+args', await variables.resolve('$(user) said $(args)', ctx({ tags: { 'display-name': 'Alex' }, args: ['hi', 'there'] })) === 'Alex said hi there');
   ok('positional', await variables.resolve('$(1)-$(2)', ctx({ args: ['a', 'b'] })) === 'a-b');
-  ok('touser fallback', await variables.resolve('$(touser)', ctx({ tags: { 'display-name': 'Nick' }, args: [] })) === 'Nick');
+  ok('touser fallback', await variables.resolve('$(touser)', ctx({ tags: { 'display-name': 'Alex' }, args: [] })) === 'Alex');
   const c1 = await variables.resolve('$(count)', ctx({ commandName: 'selftest_deaths' }));
   const c2 = await variables.resolve('$(count)', ctx({ commandName: 'selftest_deaths' }));
   ok('counter increments', Number(c2) === Number(c1) + 1);

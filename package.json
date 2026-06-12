@@ -7,8 +7,7 @@
   "scripts": {
     "setup": "bash scripts/setup.sh",
     "start": "node bot.js",
-    "selftest": "node selftest.js",
-    "test-brain": "node test-brain.js"
+    "selftest": "node selftest.js"
   },
   "dependencies": {
     "better-sqlite3": "^12.10.0",

@@ -16,7 +16,7 @@ const DATA = path.join(__dirname, '..', 'data');
 const readJSON = (f, d) => { try { return JSON.parse(fs.readFileSync(path.join(DATA, f), 'utf8')); } catch { return d; } };
 const loginOf = (s) => String(s || '').toLowerCase().replace(/^@/, '').replace(/[^a-z0-9_]/g, '');
 
-const HOME = (process.env.TWITCH_CHANNEL || 'nickbhai').toLowerCase().replace(/^#/, '');
+const HOME = (process.env.TWITCH_CHANNEL || '').toLowerCase().replace(/^#/, '');
 
 const regs = readJSON('regulars.json', {});   // "channel|login" -> {n, days, last}
 const lore = readJSON('lore.json', {});
