@@ -22,7 +22,7 @@ except the calls to Twitch itself.
 ## Setup
 
 ```bash
-git clone <your-repo-url> twitch-ai-bot && cd twitch-ai-bot
+git clone https://github.com/NickBhai-GH/twitch-ai-bot twitch-ai-bot && cd twitch-ai-bot
 ./scripts/setup.sh     # seeds .env + data/ config from the example files
 npm install
 # now edit .env (Twitch token — see below) and data/lore.json (who you are)
